@@ -1,0 +1,59 @@
+"""Main view smoke tests with Streamlit AppTest."""
+
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from datascope.database import cleanup_database, create_database
+from datascope.ingestion import read_dataset
+from datascope.profiling import (
+    column_profile,
+    compute_overview,
+    quality_checks,
+    schema_hint,
+)
+
+
+APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
+
+
+def test_landing_page_renders_without_dataset():
+    app = AppTest.from_file(APP_PATH, default_timeout=30).run()
+    assert not app.exception
+
+
+@pytest.fixture
+def dataset_state():
+    content = b"cat,val\nx,1\ny,2\nx,3\n"
+    dataset = read_dataset("sample.csv", content)
+    handle = create_database(dataset.frame)
+    metrics = compute_overview(dataset.frame)
+    state = {
+        "dataset": dataset,
+        "database": handle,
+        "dataset_digest": "test",
+        "overview_metrics": metrics,
+        "column_profile": column_profile(dataset.frame),
+        "quality_checks": quality_checks(dataset.frame, metrics, False),
+        "schema_hint": schema_hint(dataset.frame),
+    }
+    try:
+        yield state
+    finally:
+        cleanup_database(handle)
+
+
+@pytest.mark.parametrize(
+    "view",
+    ["Dashboard", "Dataset overview", "Visualization", "AI analyst"],
+)
+def test_main_view_renders_with_dataset(dataset_state, view):
+    app = AppTest.from_file(APP_PATH, default_timeout=30)
+    for key, value in dataset_state.items():
+        app.session_state[key] = value
+    app.session_state["active_view"] = view
+
+    app.run()
+
+    assert not app.exception
