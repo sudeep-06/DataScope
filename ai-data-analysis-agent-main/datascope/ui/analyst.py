@@ -71,11 +71,13 @@ def render(dataset: LoadedDataset) -> None:
 
     suggestion: str | None = None
     if not history:
+        st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
         theme.section_header(
             "Suggested questions",
             "Choose a starting point or write your own question below.",
         )
-        grid = st.columns(2, gap="small")
+        st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+        grid = st.columns(2, gap="medium")
         for index, question in enumerate(SUGGESTED_QUESTIONS):
             with grid[index % 2]:
                 if st.button(

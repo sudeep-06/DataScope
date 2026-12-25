@@ -21,6 +21,19 @@ def init_state() -> None:
     st.session_state.setdefault("history", [])
     st.session_state.setdefault("uploader_version", 0)
     st.session_state.setdefault("active_view", "Dashboard")
+    st.session_state.setdefault("show_how_it_works", False)
+
+
+def navigate_to(view: str) -> None:
+    """Callback: switch active workspace view."""
+    st.session_state["active_view"] = view
+
+
+def toggle_how_it_works() -> None:
+    """Callback: toggle the interactive How It Works flow section."""
+    st.session_state["show_how_it_works"] = not bool(
+        st.session_state.get("show_how_it_works", False)
+    )
 
 
 def clear_dataset_state() -> None:

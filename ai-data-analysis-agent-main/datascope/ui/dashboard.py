@@ -1,4 +1,4 @@
-"""Dashboard: landing header, dataset upload, and dataset status."""
+"""Dashboard: landing page with How It Works flow, dataset upload, and status."""
 
 from __future__ import annotations
 
@@ -21,15 +21,15 @@ from datascope.profiling import (
     quality_checks,
     schema_hint,
 )
-from datascope.ui import components
+from datascope.ui import components, state
 
 
 def _chips_html() -> str:
     chips = [
         "CSV",
         "XLSX",
-        f"Max size: {config.MAX_UPLOAD_MB} MB",
-        f"Max rows: {config.MAX_ROWS:,}",
+        f"Up to {config.MAX_UPLOAD_MB} MB",
+        f"Up to {config.MAX_ROWS:,} rows",
         "Temporary session storage",
     ]
     return '<div class="ds-chip-row">' + "".join(
@@ -100,11 +100,11 @@ def _process_upload(uploaded, current: LoadedDataset | None) -> tuple[LoadedData
     return current, False
 
 
-def _render_upload_panel(dataset: LoadedDataset | None) -> tuple[LoadedDataset | None, bool]:
+def _render_upload_panel(dataset: LoadedDataset | None, title: str = "Upload a dataset") -> tuple[LoadedDataset | None, bool]:
     version = int(st.session_state.get("uploader_version", 0))
     with st.container(border=True):
         theme.section_header(
-            "Upload a dataset",
+            title,
             "Supported formats: CSV and XLSX. Files are profiled and loaded into a temporary session database.",
         )
         st.markdown(_chips_html(), unsafe_allow_html=True)
@@ -119,6 +119,53 @@ def _render_upload_panel(dataset: LoadedDataset | None) -> tuple[LoadedDataset |
             ),
         )
     return _process_upload(uploaded, dataset)
+
+
+def _render_quick_actions() -> None:
+    st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+    theme.section_header(
+        "Continue exploring",
+        "Jump straight into the focused workspace you need.",
+    )
+    st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+    col1, col2, col3 = st.columns(3, gap="medium")
+    with col1:
+        with st.container(border=True):
+            st.markdown("**Dataset overview**")
+            theme.small_note("Metrics, quality checks, missing values, and column preview.")
+            st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+            st.button(
+                "Open overview",
+                key="cta_open_overview",
+                width="stretch",
+                on_click=state.navigate_to,
+                args=("Dataset overview",),
+            )
+    with col2:
+        with st.container(border=True):
+            st.markdown("**Visualization**")
+            theme.small_note("Build clean interactive charts with validated columns and groups.")
+            st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+            st.button(
+                "Open charts",
+                key="cta_open_viz",
+                width="stretch",
+                on_click=state.navigate_to,
+                args=("Visualization",),
+            )
+    with col3:
+        with st.container(border=True):
+            st.markdown("**AI analyst**")
+            theme.small_note("Ask natural-language questions backed by read-only DuckDB SQL.")
+            st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+            st.button(
+                "Ask analyst",
+                key="cta_open_analyst",
+                type="primary",
+                width="stretch",
+                on_click=state.navigate_to,
+                args=("AI analyst",),
+            )
 
 
 def _render_dataset_card(dataset: LoadedDataset) -> None:
@@ -137,7 +184,7 @@ def _render_dataset_card(dataset: LoadedDataset) -> None:
     with st.container(border=True):
         theme.section_header(
             "Current dataset",
-            "Dataset details and session storage status.",
+            "Summary details for your active session.",
         )
         components.dataset_details(dataset, metrics)
         theme.small_note(
@@ -146,19 +193,62 @@ def _render_dataset_card(dataset: LoadedDataset) -> None:
         )
 
 
-def render_dashboard(dataset: LoadedDataset | None) -> None:
-    theme.hero()
-    current, loaded_now = _render_upload_panel(dataset)
-    if loaded_now:
-        # Rerun so the sidebar and all views show the new dataset state.
-        st.rerun()
+def _render_landing_page() -> tuple[LoadedDataset | None, bool]:
+    theme.landing_hero()
 
-    if current is None:
-        with st.container(border=True):
-            components.empty_state(
-                "No dataset loaded yet",
-                "Upload a CSV or XLSX file to profile columns, build charts, and ask questions with the AI analyst.",
-            )
+    show_flow = bool(st.session_state.get("show_how_it_works", False))
+    _, center_col, _ = st.columns([2.1, 1.8, 2.1])
+    with center_col:
+        flow_label = "Hide how it works" if show_flow else "How it works →"
+        st.button(
+            flow_label,
+            key="landing_how_it_works_btn",
+            type="secondary" if show_flow else "primary",
+            width="stretch",
+            on_click=state.toggle_how_it_works,
+        )
+
+    if show_flow:
+        theme.how_it_works_flow()
+    else:
+        st.markdown('<div class="ds-spacer-md"></div>', unsafe_allow_html=True)
+
+    _, upload_col, _ = st.columns([0.6, 5.8, 0.6])
+    with upload_col:
+        current, loaded_now = _render_upload_panel(None, title="Start with your dataset")
+
+    st.markdown('<div class="ds-spacer-md"></div>', unsafe_allow_html=True)
+    theme.feature_highlights()
+    return current, loaded_now
+
+
+def render_dashboard(dataset: LoadedDataset | None) -> None:
+    if dataset is None:
+        _, loaded_now = _render_landing_page()
+        if loaded_now:
+            st.rerun()
         return
 
-    _render_dataset_card(current)
+    header_left, header_right = st.columns([4.2, 1.3], vertical_alignment="center")
+    with header_left:
+        theme.hero()
+    with header_right:
+        show_flow = bool(st.session_state.get("show_how_it_works", False))
+        st.button(
+            "Hide flow" if show_flow else "How it works",
+            key="dashboard_how_it_works_btn",
+            width="stretch",
+            on_click=state.toggle_how_it_works,
+        )
+
+    if st.session_state.get("show_how_it_works", False):
+        theme.how_it_works_flow()
+
+    _render_dataset_card(dataset)
+    _render_quick_actions()
+
+    st.markdown('<div class="ds-spacer-md"></div>', unsafe_allow_html=True)
+    with st.expander("Upload a different dataset"):
+        _, loaded_now = _render_upload_panel(dataset, title="Replace current dataset")
+        if loaded_now:
+            st.rerun()

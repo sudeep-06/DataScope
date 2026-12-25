@@ -193,6 +193,7 @@ def render(dataset: LoadedDataset) -> None:
         st.warning(str(error))
         return
 
+    st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
     with st.container(border=True):
         st.altair_chart(result.chart, width="stretch", theme=None)
         if result.note:

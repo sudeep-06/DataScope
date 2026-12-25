@@ -28,7 +28,7 @@ def render(dataset: LoadedDataset) -> None:
 
     theme.section_header(
         "Dataset overview",
-        "Understand shape, quality, columns, and raw records in the uploaded dataset.",
+        "Explore shape, quality, columns, and raw records in focused tabs.",
     )
     components.dataset_strip(dataset)
 
@@ -44,64 +44,76 @@ def render(dataset: LoadedDataset) -> None:
         with column:
             st.metric(label, value, border=True)
 
-    theme.divider()
-    theme.section_header(
-        "Data quality indicators",
-        "Automated checks for completeness, duplicates, variation, and limits.",
-    )
-    grid = st.columns(3, gap="small")
-    for index, check in enumerate(checks):
-        with grid[index % 3]:
-            with st.container(border=True):
-                st.markdown(components.quality_card(check), unsafe_allow_html=True)
+    st.markdown('<div class="ds-spacer-md"></div>', unsafe_allow_html=True)
 
-    theme.divider()
-    theme.section_header(
-        "Missing-value analysis",
-        "Counts of missing cells for columns that contain gaps.",
+    tab_quality, tab_missing, tab_profile, tab_preview = st.tabs(
+        ["Quality indicators", "Missing values", "Column profile", "Data preview"]
     )
-    missing_chart = missing_values_chart(frame)
-    if missing_chart is None:
-        components.status_banner(
-            "good",
-            "No missing values",
-            "Every cell in the loaded rows contains a value.",
+
+    with tab_quality:
+        theme.section_header(
+            "Data quality indicators",
+            "Automated checks for completeness, duplicates, variation, and limits.",
         )
-    else:
+        st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+        grid = st.columns(3, gap="medium")
+        for index, check in enumerate(checks):
+            with grid[index % 3]:
+                with st.container(border=True):
+                    st.markdown(components.quality_card(check), unsafe_allow_html=True)
+
+    with tab_missing:
+        theme.section_header(
+            "Missing-value analysis",
+            "Counts of missing cells for columns that contain gaps.",
+        )
+        st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+        missing_chart = missing_values_chart(frame)
+        if missing_chart is None:
+            components.status_banner(
+                "good",
+                "No missing values",
+                "Every cell in the loaded rows contains a value.",
+            )
+        else:
+            with st.container(border=True):
+                st.altair_chart(missing_chart, width="stretch", theme=None)
+                theme.small_note("Shows up to the 12 columns with the most missing values.")
+
+    with tab_profile:
+        theme.section_header(
+            "Column profile",
+            "Data types, missing values, unique-value counts, and sample values.",
+        )
+        st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
         with st.container(border=True):
-            st.altair_chart(missing_chart, width="stretch", theme=None)
-            theme.small_note("Shows up to the 12 columns with the most missing values.")
+            st.dataframe(
+                profile,
+                width="stretch",
+                hide_index=True,
+                height=max(160, min(520, 48 + 35 * len(profile))),
+                column_config={
+                    "Column": st.column_config.TextColumn("Column", width="medium"),
+                    "Data type": st.column_config.TextColumn("Type"),
+                    "Dtype": st.column_config.TextColumn("Dtype"),
+                    "Missing": st.column_config.NumberColumn("Missing"),
+                    "Missing %": st.column_config.NumberColumn("Missing %", format="%.1f%%"),
+                    "Unique values": st.column_config.NumberColumn("Unique"),
+                    "Example": st.column_config.TextColumn("Example", width="large"),
+                },
+            )
 
-    theme.divider()
-    theme.section_header(
-        "Column profile",
-        "Data types, missing values, unique-value counts, and sample values.",
-    )
-    st.dataframe(
-        profile,
-        width="stretch",
-        hide_index=True,
-        height=max(150, min(500, 48 + 35 * len(profile))),
-        column_config={
-            "Column": st.column_config.TextColumn("Column", width="medium"),
-            "Data type": st.column_config.TextColumn("Type"),
-            "Dtype": st.column_config.TextColumn("Dtype"),
-            "Missing": st.column_config.NumberColumn("Missing"),
-            "Missing %": st.column_config.NumberColumn("Missing %", format="%.1f%%"),
-            "Unique values": st.column_config.NumberColumn("Unique"),
-            "Example": st.column_config.TextColumn("Example", width="large"),
-        },
-    )
-
-    theme.divider()
-    preview = frame.head(config.PREVIEW_ROWS)
-    theme.section_header(
-        "Data preview",
-        f"Showing the first {len(preview):,} of {metrics.rows:,} loaded rows.",
-    )
-    st.dataframe(
-        preview,
-        width="stretch",
-        hide_index=True,
-        height=max(160, min(520, 48 + 35 * len(preview))),
-    )
+    with tab_preview:
+        preview = frame.head(config.PREVIEW_ROWS)
+        theme.section_header(
+            "Data preview",
+            f"Showing the first {len(preview):,} of {metrics.rows:,} loaded rows.",
+        )
+        st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
+        with st.container(border=True):
+            st.dataframe(
+                preview,
+                width="stretch",
+                hide_index=True,
+                height=max(180, min(540, 48 + 35 * len(preview))),
+            )

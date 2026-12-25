@@ -23,6 +23,18 @@ def test_landing_page_renders_without_dataset():
     assert not app.exception
 
 
+def test_landing_page_how_it_works_toggle():
+    app = AppTest.from_file(APP_PATH, default_timeout=30).run()
+    assert not app.exception
+    assert not app.session_state["show_how_it_works"]
+    app.button(key="landing_how_it_works_btn").click().run()
+    assert not app.exception
+    assert app.session_state["show_how_it_works"] is True
+    app.button(key="landing_how_it_works_btn").click().run()
+    assert not app.exception
+    assert app.session_state["show_how_it_works"] is False
+
+
 @pytest.fixture
 def dataset_state():
     content = b"cat,val\nx,1\ny,2\nx,3\n"

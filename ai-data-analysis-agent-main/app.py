@@ -12,7 +12,7 @@ from datascope.ui import analyst, dashboard, overview, sidebar, state, visualize
 def main() -> None:
     st.set_page_config(
         page_title=config.APP_TITLE,
-        page_icon="📊",
+        page_icon="◈",
         layout="wide",
         initial_sidebar_state="auto",
     )
