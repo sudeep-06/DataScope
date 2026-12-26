@@ -547,7 +547,7 @@ def render(on_launch: Callable[[], None] | None = None) -> None:
         unsafe_allow_html=True,
     )
 
-        # 8. Closing Section (Text Only)
+            # 8. Closing CTA
     with st.container(key="landing_closing_card"):
         st.markdown(
             """
@@ -558,6 +558,17 @@ def render(on_launch: Callable[[], None] | None = None) -> None:
             """,
             unsafe_allow_html=True,
         )
+        _, closing_col, _ = st.columns([2.2, 2.2, 2.2])
+        with closing_col:
+            launch_bottom = st.button(
+                "Launch DataScope →",
+                key="landing_closing_launch_btn",
+                type="primary",
+                width="stretch",
+            )
+
+    if launch_bottom:
+        _trigger_launch(on_launch)
 
     st.markdown(
         '<p class="ds-lp-footer">DataScope · AI Spreadsheet &amp; SQL Studio</p>',
