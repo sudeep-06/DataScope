@@ -2,9 +2,7 @@
        
 # DataScope 
 
-### AI Data Analytics Workspace
-
-Agentic Analysis - analytics workspace for CSV and XLSX datasets.
+### AI Data Analytics - Workspace for CSV and XLSX datasets.
 
 <div align="center">
 
