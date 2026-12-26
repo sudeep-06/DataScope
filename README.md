@@ -2,12 +2,9 @@
        
 # DataScope 
 
-https://github.com/user-attachments/assets/3e1307dd-e2e8-4284-bade-fc38f3a2fe04
-
-
 ### AI Data Analytics Workspace
 
-DataScope is a natural-language analytics workspace for CSV and XLSX datasets.
+Agentic Analysis - analytics workspace for CSV and XLSX datasets.
 
 <div align="center">
 
@@ -18,6 +15,8 @@ DataScope is a natural-language analytics workspace for CSV and XLSX datasets.
 ![Streamlit](https://img.shields.io/badge/App-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
 
 </div>
+
+https://github.com/user-attachments/assets/3e1307dd-e2e8-4284-bade-fc38f3a2fe04
 
 ## Project overview
 
