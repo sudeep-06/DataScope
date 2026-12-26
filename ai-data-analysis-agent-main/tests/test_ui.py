@@ -22,12 +22,18 @@ def test_landing_page_renders_without_dataset():
     assert not app.exception
 
 
-def test_landing_and_workspace_separation():
+def test_landing_page_is_minimal_and_routes_to_workspace():
     app = AppTest.from_file(APP_PATH, default_timeout=30).run()
     assert not app.exception
-    assert app.session_state["entered_workspace"] is False
     assert len(app.sidebar) == 0
+    assert len(app.button) == 1
+    assert app.button[0].key == "landing_launch_workspace_btn"
     assert any("<video" in m.value and "loop" in m.value for m in app.markdown)
+    assert any(
+        "From raw data to actionable intelligence. All in one workspace." in m.value
+        for m in app.markdown
+    )
+    assert not app.file_uploader
 
     app.button(key="landing_launch_workspace_btn").click().run()
     assert not app.exception
@@ -39,28 +45,7 @@ def test_landing_and_workspace_separation():
     assert not app.exception
     assert app.session_state["entered_workspace"] is False
     assert len(app.sidebar) == 0
-
-
-def test_landing_page_how_it_works_toggle():
-    app = AppTest.from_file(APP_PATH, default_timeout=30).run()
-    assert not app.exception
-    assert not app.session_state["show_how_it_works"]
-    app.button(key="landing_how_it_works_btn").click().run()
-    assert not app.exception
-    assert app.session_state["show_how_it_works"] is True
-    app.button(key="landing_how_it_works_btn").click().run()
-    assert not app.exception
-    assert app.session_state["show_how_it_works"] is False
-
-
-def test_landing_page_launch_and_demo_load():
-    app = AppTest.from_file(APP_PATH, default_timeout=30).run()
-    assert not app.exception
-    app.button(key="landing_load_demo_btn").click().run()
-    assert not app.exception
-    assert app.session_state["dataset"] is not None
-    assert "sales_orders" in app.session_state["datasets"]
-    assert "customers" in app.session_state["datasets"]
+    assert len(app.button) == 1
 
 
 @pytest.fixture

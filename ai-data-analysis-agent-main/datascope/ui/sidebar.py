@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import streamlit as st
 
 from datascope import config, theme
@@ -61,6 +63,7 @@ def _provider_status_html(status: ProviderStatus) -> str:
 def render_sidebar(
     dataset: LoadedDataset | None,
     status: ProviderStatus,
+    on_back_to_landing: Callable[[], None] | None = None,
 ) -> str:
     with st.sidebar:
         theme.brand()
@@ -121,12 +124,20 @@ def render_sidebar(
 
         col_a, col_b = st.columns(2, gap="small")
         with col_a:
-            st.button(
-                "← Landing",
-                key="sidebar_landing_btn",
-                width="stretch",
-                on_click=state.back_to_landing,
-            )
+            if on_back_to_landing is not None:
+                if st.button(
+                    "← Landing",
+                    key="sidebar_landing_btn",
+                    width="stretch",
+                ):
+                    on_back_to_landing()
+            else:
+                st.button(
+                    "← Landing",
+                    key="sidebar_landing_btn",
+                    width="stretch",
+                    on_click=state.back_to_landing,
+                )
         with col_b:
             st.button(
                 "Clear",
