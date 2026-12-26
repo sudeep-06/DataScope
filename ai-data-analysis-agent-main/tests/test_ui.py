@@ -22,18 +22,33 @@ def test_landing_page_renders_without_dataset():
     assert not app.exception
 
 
-def test_landing_page_is_minimal_and_routes_to_workspace():
+def test_landing_page_renders_and_routes_to_workspace():
     app = AppTest.from_file(APP_PATH, default_timeout=30).run()
     assert not app.exception
     assert len(app.sidebar) == 0
-    assert len(app.button) == 1
-    assert app.button[0].key == "landing_launch_workspace_btn"
-    assert any("<video" in m.value and "loop" in m.value for m in app.markdown)
-    assert any(
-        "From raw data to actionable intelligence. All in one workspace." in m.value
-        for m in app.markdown
-    )
     assert not app.file_uploader
+
+    md = "\n".join(m.value for m in app.markdown)
+    assert "Spreadsheets meet" in md
+    assert "Multi-CSV" in md
+    assert "Live Prep" in md
+    assert "DuckDB Powered" in md
+    assert "AI Insights" in md
+    assert "<video" in md and "controls" in md and "autoplay" not in md
+    assert "From raw data to actionable intelligence. All in one workspace." in md
+    assert "Interactive Data Prep" in md
+    assert "Transparent SQL Inspector" in md
+    assert "Multi-Dataset Intelligence" in md
+    assert "One-Click Export" in md
+    assert "Load Files" in md
+    assert "Profile &amp; Prepare" in md
+    assert "Visualize &amp; Export" in md
+    assert "AI SQL Analyst" in md
+    assert "Your next insight starts with your data." in md
+
+    assert app.button(key="landing_launch_workspace_btn") is not None
+    assert app.button(key="landing_closing_launch_btn") is not None
+    assert app.button(key="landing_theme_toggle") is not None
 
     app.button(key="landing_launch_workspace_btn").click().run()
     assert not app.exception
@@ -45,7 +60,6 @@ def test_landing_page_is_minimal_and_routes_to_workspace():
     assert not app.exception
     assert app.session_state["entered_workspace"] is False
     assert len(app.sidebar) == 0
-    assert len(app.button) == 1
 
 
 @pytest.fixture
