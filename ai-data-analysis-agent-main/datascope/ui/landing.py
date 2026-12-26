@@ -548,23 +548,18 @@ def render(on_launch: Callable[[], None] | None = None) -> None:
     )
 
     # 8. Closing CTA (Text Only)
-with st.container(key="landing_closing_card"):
-    st.markdown(
-        """
-        <div class="ds-lp-closing">
-            <h2 class="ds-lp-closing-title">
-                Your next insight starts with your data.
-            </h2>
-            <p class="ds-lp-closing-sub">
-                Open the workspace to upload your files, explore with SQL,
-                and ship charts in minutes.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    with st.container(key="landing_closing_card"):
+        st.markdown(
+            """
+            <div class="ds-lp-closing">
+                <h2 class="ds-lp-closing-title">Your next insight starts with your data.</h2>
+                <p class="ds-lp-closing-sub">Open the workspace to upload your files, explore with SQL,and ship charts in minutes.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+          )
 
-st.markdown(
-    '<p class="ds-lp-footer">DataScope · AI Spreadsheet &amp; SQL Studio</p>',
-    unsafe_allow_html=True,
-)
+   st.markdown(
+       '<p class="ds-lp-footer">DataScope · AI Spreadsheet &amp; SQL Studio</p>',
+       unsafe_allow_html=True,
+   )
