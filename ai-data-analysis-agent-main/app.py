@@ -6,7 +6,18 @@ import streamlit as st
 
 from datascope import config, theme
 from datascope.openrouter import provider_status
-from datascope.ui import analyst, dashboard, overview, sidebar, state, visualize
+from datascope.ui import (
+    about,
+    analyst,
+    dashboard,
+    dataprep,
+    overview,
+    settings,
+    sidebar,
+    state,
+    visualize,
+    workspaces,
+)
 
 
 def main() -> None:
@@ -16,17 +27,25 @@ def main() -> None:
         layout="wide",
         initial_sidebar_state="auto",
     )
-    theme.inject_theme()
     state.init_state()
+    theme.inject_theme(dark_mode=bool(st.session_state.get("dark_mode", False)))
 
     status = provider_status()
     dataset = st.session_state.get("dataset")
     view = sidebar.render_sidebar(dataset, status)
 
-    if dataset is None or view == "Dashboard":
+    if view == "Settings":
+        settings.render()
+    elif view == "About":
+        about.render()
+    elif view == "Workspaces":
+        workspaces.render()
+    elif dataset is None or view == "Dashboard":
         dashboard.render_dashboard(dataset)
     elif view == "Dataset overview":
         overview.render(dataset)
+    elif view == "Data prep":
+        dataprep.render(dataset)
     elif view == "Visualization":
         visualize.render(dataset)
     else:

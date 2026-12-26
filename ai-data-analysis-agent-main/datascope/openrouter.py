@@ -1,4 +1,4 @@
-"""OpenRouter provider integration for Agno."""
+"""Universal LLM provider integration for Agno (OpenRouter, OpenAI, Anthropic, Google, xAI/Grok, Groq, DeepSeek, Mistral, OpenLLM/Custom)."""
 
 from __future__ import annotations
 
@@ -6,21 +6,40 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from .config import PROVIDER_NAME, ROUTER_MODEL, get_max_tokens
-
-MISSING_KEY_MESSAGE = (
-    "OpenRouter API key is not configured. Add OPENROUTER_API_KEY to "
-    "Streamlit secrets (or set it as an environment variable or in a local "
-    ".env file), then reload the page."
+from .config import (
+    PROVIDER_NAME,
+    PROVIDER_SPECS,
+    ROUTER_MODEL,
+    ProviderSpec,
+    get_max_tokens,
 )
 
-_KEY_PATTERN = re.compile(r"\bsk-or-[A-Za-z0-9_\-]+\b")
+# Neutral message safe to show outside Settings/About (does not ask user to paste keys in chat or random tabs).
+MISSING_KEY_MESSAGE = (
+    "AI Analyst is not activated yet. Configure your preferred AI provider in the Settings tab."
+)
+
+SETTINGS_MISSING_KEY_MESSAGE = (
+    "No API key is configured for the selected provider. Enter your key below in Settings, "
+    "or add it to Streamlit secrets / environment variables."
+)
+
+_KEY_PATTERNS = [
+    re.compile(r"\bsk-or-[A-Za-z0-9_\-]+\b"),
+    re.compile(r"\bsk-ant-[A-Za-z0-9_\-]+\b"),
+    re.compile(r"\bsk-proj-[A-Za-z0-9_\-]+\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b"),
+    re.compile(r"\bxai-[A-Za-z0-9_\-]{16,}\b"),
+    re.compile(r"\bgsk_[A-Za-z0-9_\-]{16,}\b"),
+]
 _BEARER_PATTERN = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+")
 
 
 class ProviderConfigurationError(RuntimeError):
-    """The OpenRouter provider is not configured correctly."""
+    """The AI provider is not configured correctly."""
 
 
 @dataclass(frozen=True)
@@ -30,19 +49,26 @@ class ProviderStatus:
     key_configured: bool
     key_source: str | None
     max_tokens: int
+    provider_id: str = "openrouter"
+    base_url: str = ""
+    fallback_model: str | None = None
 
 
-def _read_streamlit_secret() -> str:
+def get_provider_spec(provider_id: str = "openrouter") -> ProviderSpec:
+    return PROVIDER_SPECS.get(provider_id, PROVIDER_SPECS["openrouter"])
+
+
+def _read_streamlit_secret(env_var: str) -> str:
     try:
         import streamlit as st
 
-        value = st.secrets.get("OPENROUTER_API_KEY", "")
+        value = st.secrets.get(env_var, "")
     except Exception:
         return ""
     return str(value or "").strip()
 
 
-def _read_dotenv_value() -> str:
+def _read_dotenv_value(env_var: str) -> str:
     env_path = Path(__file__).resolve().parent.parent / ".env"
     if not env_path.is_file():
         return ""
@@ -57,41 +83,123 @@ def _read_dotenv_value() -> str:
         if cleaned.startswith("export "):
             cleaned = cleaned[len("export ") :].strip()
         key, _, value = cleaned.partition("=")
-        if key.strip() != "OPENROUTER_API_KEY":
+        if key.strip() != env_var:
             continue
-        value = value.strip().strip('"').strip("'")
-        return value
+        return value.strip().strip('"').strip("'")
     return ""
 
 
-def resolve_api_key() -> tuple[str, str | None]:
+def _read_session_key(provider_id: str) -> str:
+    try:
+        import streamlit as st
+
+        keys = st.session_state.get("_session_api_keys", {})
+        if isinstance(keys, dict):
+            return str(keys.get(provider_id, "") or "").strip()
+    except Exception:
+        return ""
+    return ""
+
+
+def _read_session_config() -> tuple[str, str, str, int]:
+    """Return (provider_id, model_id, base_url, max_tokens) from session state or defaults."""
+    provider_id = "openrouter"
+    model_id = ROUTER_MODEL
+    base_url = ""
+    max_tokens = get_max_tokens()
+    try:
+        import streamlit as st
+
+        provider_id = str(st.session_state.get("llm_provider_id", "openrouter") or "openrouter")
+        if provider_id not in PROVIDER_SPECS:
+            provider_id = "openrouter"
+        spec = get_provider_spec(provider_id)
+        model_id = str(st.session_state.get("llm_model_id", spec.default_model) or spec.default_model)
+        base_url = str(st.session_state.get("llm_base_url", spec.default_base_url) or "").strip()
+        raw_tokens = st.session_state.get("llm_max_tokens", None)
+        if raw_tokens is not None:
+            max_tokens = get_max_tokens(int(raw_tokens))
+    except Exception:
+        spec = get_provider_spec(provider_id)
+        model_id = spec.default_model
+        base_url = spec.default_base_url
+    return provider_id, model_id, base_url, max_tokens
+
+
+def resolve_api_key(
+    provider_id: str = "openrouter",
+    override_key: str | None = None,
+) -> tuple[str, str | None]:
     """Return the API key and its source label without ever exposing the key."""
-    secret = _read_streamlit_secret()
+    if override_key is not None and override_key.strip():
+        return override_key.strip(), "Provided"
+    spec = get_provider_spec(provider_id)
+    session_val = _read_session_key(provider_id)
+    if session_val:
+        return session_val, "Session Settings"
+    secret = _read_streamlit_secret(spec.env_var)
     if secret:
         return secret, "Streamlit secrets"
-    env_value = os.getenv("OPENROUTER_API_KEY", "").strip()
+    env_value = os.getenv(spec.env_var, "").strip()
     if env_value:
         return env_value, "Environment variable"
-    dotenv_value = _read_dotenv_value()
+    dotenv_value = _read_dotenv_value(spec.env_var)
     if dotenv_value:
         return dotenv_value, ".env file"
     return "", None
 
 
-def get_api_key() -> str:
-    key, _ = resolve_api_key()
+def get_api_key(provider_id: str | None = None) -> str:
+    if provider_id is None:
+        provider_id, _, _, _ = _read_session_config()
+    key, _ = resolve_api_key(provider_id)
     return key
 
 
-def provider_status() -> ProviderStatus:
-    key, source = resolve_api_key()
+def provider_status(provider_id: str | None = None) -> ProviderStatus:
+    active_pid, model_id, base_url, max_tokens = _read_session_config()
+    pid = provider_id or active_pid
+    spec = get_provider_spec(pid)
+    if provider_id is not None and provider_id != active_pid:
+        model_id = spec.default_model
+        base_url = spec.default_base_url
+    key, source = resolve_api_key(pid)
+    # Local OpenAI-compatible servers may work without a strict key if base_url is configured.
+    key_ready = bool(key)
     return ProviderStatus(
-        provider=PROVIDER_NAME,
-        router=ROUTER_MODEL,
-        key_configured=bool(key),
+        provider=spec.label,
+        router=model_id,
+        key_configured=key_ready,
         key_source=source,
-        max_tokens=get_max_tokens(),
+        max_tokens=max_tokens,
+        provider_id=pid,
+        base_url=base_url,
+        fallback_model=spec.fallback_model,
     )
+
+
+def validate_api_key_format(provider_id: str, raw_key: str) -> tuple[bool, str | None]:
+    """Validate basic formatting of a key without storing or logging it."""
+    cleaned = str(raw_key or "").strip()
+    if not cleaned:
+        return False, "API key cannot be empty."
+    if any(ch.isspace() for ch in cleaned):
+        return False, "API key must not contain spaces or newlines."
+    if provider_id == "openrouter" and not cleaned.startswith("sk-or-"):
+        return False, "OpenRouter keys typically start with 'sk-or-'."
+    if provider_id == "anthropic" and not cleaned.startswith("sk-ant-"):
+        return False, "Anthropic keys typically start with 'sk-ant-'."
+    if provider_id == "openai" and not cleaned.startswith("sk-"):
+        return False, "OpenAI keys typically start with 'sk-' or 'sk-proj-'."
+    if provider_id == "google" and not cleaned.startswith("AIza"):
+        return False, "Google Gemini keys typically start with 'AIza'."
+    if provider_id == "xai" and not cleaned.startswith("xai-"):
+        return False, "xAI (Grok) keys typically start with 'xai-'."
+    if provider_id == "groq" and not cleaned.startswith("gsk_"):
+        return False, "Groq keys typically start with 'gsk_'."
+    if len(cleaned) < 6:
+        return False, "That key looks too short."
+    return True, None
 
 
 def redact_secrets(text: str, api_key: str = "") -> str:
@@ -99,7 +207,8 @@ def redact_secrets(text: str, api_key: str = "") -> str:
     value = str(text or "")
     if api_key:
         value = value.replace(api_key, "[redacted]")
-    value = _KEY_PATTERN.sub("[redacted]", value)
+    for pattern in _KEY_PATTERNS:
+        value = pattern.sub("[redacted]", value)
     value = _BEARER_PATTERN.sub(r"\1[redacted]", value)
     return value
 
@@ -109,32 +218,117 @@ def sanitize_message(text: str, api_key: str = "", limit: int = 500) -> str:
     return value if len(value) <= limit else value[:limit] + "…"
 
 
-def build_openrouter_model(api_key: str | None = None):
-    """Create Agno's official OpenRouter model object."""
-    key = (api_key if api_key is not None else get_api_key()).strip()
+def build_model(
+    provider_id: str | None = None,
+    model_id: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    max_tokens: int | None = None,
+) -> Any:
+    """Instantiate the appropriate Agno model object for any supported provider."""
+    sess_pid, sess_model, sess_base_url, sess_max_tokens = _read_session_config()
+    pid = provider_id or sess_pid
+    spec = get_provider_spec(pid)
+    mid = (model_id or sess_model or spec.default_model).strip()
+    burl = (base_url if base_url is not None else sess_base_url).strip()
+    tokens = get_max_tokens(max_tokens if max_tokens is not None else sess_max_tokens)
+
+    key = (api_key if api_key is not None else resolve_api_key(pid)[0]).strip()
     if not key:
         raise ProviderConfigurationError(MISSING_KEY_MESSAGE)
+
+    common = {
+        "id": mid,
+        "api_key": key,
+        "max_tokens": tokens,
+        "temperature": 0.2,
+    }
+
     try:
+        if pid == "openrouter":
+            from agno.models.openrouter import OpenRouter
+
+            return OpenRouter(
+                **common,
+                timeout=90.0,
+                retries=1,
+                delay_between_retries=1,
+            )
+        if pid == "openai":
+            from agno.models.openai import OpenAIChat
+
+            return OpenAIChat(**common, timeout=90.0, retries=1)
+        if pid == "anthropic":
+            from agno.models.anthropic import Claude
+
+            return Claude(
+                id=mid,
+                api_key=key,
+                max_tokens=tokens,
+                temperature=0.2,
+            )
+        if pid == "google":
+            from agno.models.google import Gemini
+
+            return Gemini(
+                id=mid,
+                api_key=key,
+                temperature=0.2,
+                max_output_tokens=tokens,
+            )
+        if pid == "xai":
+            from agno.models.xai import xAI
+
+            return xAI(id=mid, api_key=key, max_tokens=tokens, temperature=0.2)
+        if pid == "groq":
+            from agno.models.groq import Groq
+
+            return Groq(id=mid, api_key=key, max_tokens=tokens, temperature=0.2)
+        if pid == "deepseek":
+            from agno.models.deepseek import DeepSeek
+
+            return DeepSeek(id=mid, api_key=key, max_tokens=tokens, temperature=0.2)
+        if pid == "mistral":
+            from agno.models.mistral import MistralChat
+
+            return MistralChat(id=mid, api_key=key, max_tokens=tokens, temperature=0.2)
+        if pid == "custom":
+            from agno.models.openai.like import OpenAILike
+
+            endpoint = burl or spec.default_base_url
+            return OpenAILike(
+                id=mid,
+                api_key=key,
+                base_url=endpoint,
+                max_tokens=tokens,
+                temperature=0.2,
+            )
+        # Fallback to OpenRouter if unknown id
         from agno.models.openrouter import OpenRouter
+
+        return OpenRouter(**common, timeout=90.0, retries=1, delay_between_retries=1)
     except ImportError as error:
         raise ProviderConfigurationError(
-            "The Agno OpenRouter integration is not installed. "
-            "Install the packages in requirements.txt and reload the app."
+            f"The {spec.label} integration package is not installed in this environment. "
+            "Try OpenRouter or OpenAI, or install the provider SDK."
         ) from error
 
-    return OpenRouter(
-        id=ROUTER_MODEL,
-        api_key=key,
-        max_tokens=get_max_tokens(),
-        temperature=0.2,
-        timeout=90.0,
-        retries=1,
-        delay_between_retries=1,
+
+def build_openrouter_model(api_key: str | None = None):
+    """Backward-compatible helper returning Agno's OpenRouter model object."""
+    return build_model(
+        provider_id="openrouter",
+        model_id=ROUTER_MODEL,
+        api_key=api_key,
     )
 
 
-def describe_provider_error(error: Exception, api_key: str = "") -> str:
-    """Map provider exceptions to safe, actionable messages."""
+def describe_provider_error(
+    error: Exception,
+    api_key: str = "",
+    provider_label: str = PROVIDER_NAME,
+) -> str:
+    """Map provider exceptions to safe, actionable messages without leaking secrets."""
     if isinstance(error, ProviderConfigurationError):
         return redact_secrets(str(error), api_key)
 
@@ -160,8 +354,8 @@ def describe_provider_error(error: Exception, api_key: str = "") -> str:
         )
     ):
         return (
-            "OpenRouter rejected the API key. Check OPENROUTER_API_KEY in "
-            "Streamlit secrets or your local environment, then try again."
+            f"{provider_label} rejected the configured credentials. "
+            "Please verify your configuration in the Settings tab and try again."
         )
 
     if status == 402 or any(
@@ -175,10 +369,8 @@ def describe_provider_error(error: Exception, api_key: str = "") -> str:
         )
     ):
         return (
-            "OpenRouter could not complete the request because the account has "
-            "insufficient credits or quota. DataScope uses only the free model "
-            "router (openrouter/free) and does not fall back to paid models. "
-            "Check your OpenRouter account limits and try again."
+            f"{provider_label} could not complete the request due to account quota or credit limits. "
+            "Switch to a free-tier model in Settings or check your provider account."
         )
 
     if (
@@ -190,8 +382,8 @@ def describe_provider_error(error: Exception, api_key: str = "") -> str:
         )
     ):
         return (
-            "OpenRouter free-model rate limit reached. Wait a short time and try "
-            "again. Free-model limits reset over time."
+            f"{provider_label} rate limit reached. Wait a moment and try again, "
+            "or select an alternate model in Settings."
         )
 
     if "contextwindow" in name or any(
@@ -205,17 +397,13 @@ def describe_provider_error(error: Exception, api_key: str = "") -> str:
         )
     ):
         return (
-            "The conversation is too long for the selected free model. Clear the "
+            "The conversation is too long for the selected model. Clear the "
             "conversation or ask a shorter, more specific question."
         )
 
-    if any(
-        marker in lowered
-        for marker in ("timeout", "timed out", "deadline exceeded")
-    ):
+    if any(marker in lowered for marker in ("timeout", "timed out", "deadline exceeded")):
         return (
-            "The request to OpenRouter timed out. Try again, or ask a shorter, "
-            "more specific question."
+            f"The request to {provider_label} timed out. Try again or ask a shorter question."
         )
 
     if any(
@@ -228,9 +416,7 @@ def describe_provider_error(error: Exception, api_key: str = "") -> str:
             "temporary failure in name resolution",
         )
     ):
-        return (
-            "Could not reach OpenRouter. Check the network connection and try again."
-        )
+        return f"Could not reach {provider_label}. Check the network connection and try again."
 
     if status in (404, 502, 503, 504, 529) or any(
         marker in lowered
@@ -244,16 +430,12 @@ def describe_provider_error(error: Exception, api_key: str = "") -> str:
         )
     ):
         return (
-            "No free model is available for this request right now. Free-model "
-            "availability changes often. Try again in a moment, or ask a shorter "
-            "question."
+            f"The selected {provider_label} model is temporarily unavailable. "
+            "Try again shortly or switch models in Settings."
         )
 
     if status:
-        return (
-            f"OpenRouter could not complete the request (HTTP {status}). "
-            "Try again later."
-        )
+        return f"{provider_label} could not complete the request (HTTP {status}). Try again later."
 
     return (
         "The analysis request failed before a response was returned. "

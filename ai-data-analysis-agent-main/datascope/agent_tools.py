@@ -1,4 +1,4 @@
-"""Read-only DuckDB tools for the Agno analyst agent."""
+"""Read-only DuckDB tools for the Agno analyst agent with query inspection logging."""
 
 from __future__ import annotations
 
@@ -79,37 +79,85 @@ def _format_cell(value: Any) -> str:
 
 
 class SafeDuckDbTools(DuckDbTools):
-    """DuckDbTools with strict read-only SQL and bounded result sizes."""
+    """DuckDbTools with strict read-only SQL, bounded result sizes, and inspection log."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.query_log: list[dict[str, Any]] = []
+        self.step_log: list[dict[str, Any]] = []
+
+    def _record_query(self, sql: str, output: str, ok: bool) -> None:
+        self.query_log.append(
+            {
+                "sql": sql,
+                "output_preview": _clip(output, 1500),
+                "ok": ok,
+            }
+        )
+        self.step_log.append(
+            {
+                "tool": "run_query",
+                "summary": _clip(sql.replace("\n", " "), 120),
+                "ok": ok,
+            }
+        )
+
+    def show_tables(self, show_all: bool = False) -> str:
+        result = super().show_tables(show_all=show_all)
+        self.step_log.append({"tool": "show_tables", "summary": "Listed workspace tables", "ok": True})
+        return result
+
+    def describe_table(self, table: str) -> str:
+        result = super().describe_table(table=table)
+        self.step_log.append({"tool": "describe_table", "summary": f"Inspected schema of {table}", "ok": True})
+        return result
+
+    def summarize_table(self, table: str) -> str:
+        result = super().summarize_table(table=table)
+        self.step_log.append({"tool": "summarize_table", "summary": f"Summarized statistics for {table}", "ok": True})
+        return result
 
     def run_query(self, query: str) -> str:
         sql = _clean_sql(query)
         if not sql:
-            return "Error: the SQL query is empty."
+            msg = "Error: the SQL query is empty."
+            self._record_query(sql, msg, ok=False)
+            return msg
         first_keyword = _FIRST_KEYWORD.match(_LEADING_COMMENTS.sub("", sql))
         if (
             first_keyword is None
             or first_keyword.group(1).upper() in _FORBIDDEN_FIRST_KEYWORDS
         ):
+            self._record_query(sql, _READ_ONLY_ERROR, ok=False)
             return _READ_ONLY_ERROR
         try:
             statements = duckdb.extract_statements(sql)
         except Exception:
-            return (
+            msg = (
                 "Error: the SQL query could not be parsed. "
                 "Use one read-only SELECT statement."
             )
+            self._record_query(sql, msg, ok=False)
+            return msg
         if len(statements) != 1:
-            return "Error: only one SQL statement is allowed per call."
+            msg = "Error: only one SQL statement is allowed per call."
+            self._record_query(sql, msg, ok=False)
+            return msg
         if statements[0].type not in _ALLOWED_STATEMENTS:
+            self._record_query(sql, _READ_ONLY_ERROR, ok=False)
             return _READ_ONLY_ERROR
         try:
             result = self.connection.sql(sql)
             columns = [str(column) for column in result.columns]
             rows = result.fetchmany(MAX_QUERY_ROWS + 1)
         except duckdb.Error as error:
-            return f"SQL error: {_clip(str(error), 400)}"
+            msg = f"SQL error: {_clip(str(error), 400)}"
+            self._record_query(sql, msg, ok=False)
+            return msg
         except Exception:
-            return "Error: the query could not be executed."
+            msg = "Error: the query could not be executed."
+            self._record_query(sql, msg, ok=False)
+            return msg
 
         truncated_rows = len(rows) > MAX_QUERY_ROWS
         rows = rows[:MAX_QUERY_ROWS]
@@ -129,6 +177,7 @@ class SafeDuckDbTools(DuckDbTools):
                 output[:MAX_RESULT_CHARS]
                 + "\n[Result truncated to save tokens. Aggregate or narrow the query.]"
             )
+        self._record_query(sql, output, ok=True)
         return output
 
     def close(self) -> None:

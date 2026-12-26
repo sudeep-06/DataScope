@@ -251,3 +251,37 @@ def schema_hint(frame: pd.DataFrame, max_columns: int = 80) -> str:
             "Use describe_table to inspect them."
         )
     return "\n".join(lines)
+
+
+def multi_schema_hint(
+    datasets: dict[str, pd.DataFrame],
+    primary_table: str = TABLE_NAME,
+    max_columns: int = 50,
+) -> str:
+    """Build a compact multi-table schema summary for cross-dataset SQL analysis."""
+    if not datasets:
+        return ""
+    if len(datasets) == 1:
+        tbl, frame = next(iter(datasets.items()))
+        text = schema_hint(frame, max_columns=max_columns)
+        if tbl != TABLE_NAME:
+            text = f"Primary alias: {TABLE_NAME} -> {tbl}\n" + text
+        return text
+
+    sections = [
+        f"Multi-dataset workspace ({len(datasets)} tables loaded). "
+        f"Primary alias `{TABLE_NAME}` points to `{primary_table}`."
+    ]
+    for table_name, frame in datasets.items():
+        cols = list(frame.columns)[:max_columns]
+        col_lines = [
+            f"  - {str(c).strip()}: {frame[c].dtype}" for c in cols
+        ]
+        if len(frame.columns) > max_columns:
+            col_lines.append(f"  - … and {len(frame.columns) - max_columns} more columns")
+        sections.append(
+            f"Table: {table_name} ({len(frame):,} rows, {len(frame.columns):,} cols)\n"
+            + "\n".join(col_lines)
+        )
+    return "\n\n".join(sections)
+

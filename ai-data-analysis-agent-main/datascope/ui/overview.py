@@ -68,7 +68,9 @@ def render(dataset: LoadedDataset) -> None:
             "Counts of missing cells for columns that contain gaps.",
         )
         st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
-        missing_chart = missing_values_chart(frame)
+        missing_chart = missing_values_chart(
+            frame, dark_mode=bool(st.session_state.get("dark_mode", False))
+        )
         if missing_chart is None:
             components.status_banner(
                 "good",

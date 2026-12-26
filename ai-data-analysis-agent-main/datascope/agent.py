@@ -1,8 +1,9 @@
-"""Agno analyst agent configuration and execution."""
+"""Agno analyst agent configuration, multi-dataset support, and transparent execution."""
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from .agent_tools import SAFE_TOOLS, SafeDuckDbTools, close_tools
@@ -15,9 +16,11 @@ from .config import (
 from .openrouter import (
     MISSING_KEY_MESSAGE,
     ProviderConfigurationError,
-    build_openrouter_model,
+    build_model,
     describe_provider_error,
     get_api_key,
+    get_provider_spec,
+    provider_status,
     redact_secrets,
 )
 
@@ -32,15 +35,26 @@ class AnalysisError(RuntimeError):
         self.message = message
 
 
+@dataclass(frozen=True)
+class AnalysisResult:
+    answer: str
+    sql_queries: list[dict[str, Any]] = field(default_factory=list)
+    reasoning_steps: list[dict[str, Any]] = field(default_factory=list)
+    provider: str = "OpenRouter"
+    model: str = "openrouter/free"
+
+
 AGENT_INSTRUCTIONS = [
     (
         "You are DataScope Analyst, a careful senior data analyst. Answer questions "
-        "about the uploaded dataset using the supplied read-only DuckDB tools."
+        "about the uploaded dataset(s) using the supplied read-only DuckDB tools."
     ),
     (
-        f"The dataset is stored in one DuckDB table named {TABLE_NAME}. Query only "
-        "this table. Use read-only SQL only. Never use DDL, DML, PRAGMA, SET, "
-        "ATTACH, COPY, imports, or file and network access."
+        f"The primary dataset is always accessible via {TABLE_NAME}, and when multiple "
+        "datasets are loaded each dataset has its own named table listed in the schema. "
+        "Use JOINs, UNIONs, or CTEs across those tables when the question compares datasets. "
+        "Use read-only SQL only. Never use DDL, DML, PRAGMA, SET, ATTACH, COPY, imports, "
+        "or file and network access."
     ),
     (
         "A schema summary is provided in the prompt. Use it first. Call "
@@ -59,7 +73,12 @@ AGENT_INSTRUCTIONS = [
         "expressions."
     ),
     (
-        "Explain the analysis: name the columns, filters, and aggregations you "
+        "For statistical rigor, compute sample size, mean, median, std dev, "
+        "percentiles, correlation, or group differences using DuckDB SQL functions "
+        "(AVG, MEDIAN, STDDEV, CORR, PERCENTILE_CONT) when relevant."
+    ),
+    (
+        "Explain the analysis: name the tables, columns, filters, and aggregations you "
         "used, state assumptions, and report the key numbers. Use markdown tables "
         "or short bullets when they help."
     ),
@@ -76,11 +95,24 @@ AGENT_INSTRUCTIONS = [
 ]
 
 
-def create_agent(database_path: str, api_key: str) -> tuple[Any, SafeDuckDbTools]:
+def create_agent(
+    database_path: str,
+    api_key: str,
+    provider_id: str | None = None,
+    model_id: str | None = None,
+    base_url: str | None = None,
+    max_tokens: int | None = None,
+) -> tuple[Any, SafeDuckDbTools]:
     """Create an Agno agent and its read-only DuckDB toolkit."""
     from agno.agent import Agent
 
-    model = build_openrouter_model(api_key)
+    model = build_model(
+        provider_id=provider_id,
+        model_id=model_id,
+        api_key=api_key,
+        base_url=base_url,
+        max_tokens=max_tokens,
+    )
     tools = SafeDuckDbTools(
         db_path=database_path,
         read_only=True,
@@ -163,14 +195,18 @@ def _normalise_answer(content: Any, api_key: str) -> str:
     return text
 
 
-def run_analysis(
+def run_analysis_detailed(
     question: str,
     database_path: str,
     schema: str = "",
     history: Iterable[dict[str, Any]] | None = None,
     api_key: str | None = None,
-) -> str:
-    """Run one analyst question and return a grounded markdown answer."""
+    provider_id: str | None = None,
+    model_id: str | None = None,
+    base_url: str | None = None,
+    max_tokens: int | None = None,
+) -> AnalysisResult:
+    """Run one analyst question and return the answer plus SQL queries and reasoning trace."""
     clean_question = str(question or "").strip()
     if not clean_question:
         raise AnalysisError("Type a question about the dataset.")
@@ -179,25 +215,74 @@ def run_analysis(
             "The question is too long. Keep it under 2,000 characters."
         )
 
-    key = (api_key if api_key is not None else get_api_key()).strip()
+    status = provider_status(provider_id)
+    pid = provider_id or status.provider_id
+    spec = get_provider_spec(pid)
+    mid = (model_id or status.router or spec.default_model).strip()
+    key = (api_key if api_key is not None else get_api_key(pid)).strip()
     if not key:
         raise AnalysisError(MISSING_KEY_MESSAGE)
 
-    tools: SafeDuckDbTools | None = None
+    def _execute(target_model: str) -> AnalysisResult:
+        tools: SafeDuckDbTools | None = None
+        try:
+            agent, tools = create_agent(
+                database_path=database_path,
+                api_key=key,
+                provider_id=pid,
+                model_id=target_model,
+                base_url=base_url or status.base_url,
+                max_tokens=max_tokens or status.max_tokens,
+            )
+            prompt = build_prompt(clean_question, schema, history)
+            result = agent.run(prompt)
+            answer = _normalise_answer(getattr(result, "content", None), key)
+            steps = list(getattr(tools, "step_log", []))
+            queries = list(getattr(tools, "query_log", []))
+            return AnalysisResult(
+                answer=answer,
+                sql_queries=queries,
+                reasoning_steps=steps,
+                provider=spec.label,
+                model=target_model,
+            )
+        finally:
+            close_tools(tools)
+
     try:
-        agent, tools = create_agent(database_path, key)
-        prompt = build_prompt(clean_question, schema, history)
-        result = agent.run(prompt)
-        return _normalise_answer(getattr(result, "content", None), key)
+        return _execute(mid)
     except ProviderConfigurationError as error:
         raise AnalysisError(
-            describe_provider_error(error, api_key=key)
+            describe_provider_error(error, api_key=key, provider_label=spec.label)
         ) from None
     except AnalysisError:
         raise
     except Exception as error:
-        message = describe_provider_error(error, api_key=key)
-        logger.warning("OpenRouter analysis failed: %s", message)
+        # Automatic fallback to provider's fallback model when available and different
+        fallback = spec.fallback_model
+        if fallback and fallback != mid:
+            logger.info("Retrying %s with fallback model %s", spec.label, fallback)
+            try:
+                return _execute(fallback)
+            except Exception as fallback_error:
+                error = fallback_error
+        message = describe_provider_error(error, api_key=key, provider_label=spec.label)
+        logger.warning("%s analysis failed: %s", spec.label, message)
         raise AnalysisError(message) from None
-    finally:
-        close_tools(tools)
+
+
+def run_analysis(
+    question: str,
+    database_path: str,
+    schema: str = "",
+    history: Iterable[dict[str, Any]] | None = None,
+    api_key: str | None = None,
+) -> str:
+    """Backward-compatible helper returning only the markdown answer string."""
+    return run_analysis_detailed(
+        question=question,
+        database_path=database_path,
+        schema=schema,
+        history=history,
+        api_key=api_key,
+    ).answer

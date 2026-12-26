@@ -1,26 +1,19 @@
-"""Interactive chart building and validation with Altair."""
+"""Interactive chart building, customization, validation, and export with Altair."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
 import altair as alt
 import pandas as pd
 
+from .config import COLOR_SCHEMES, HEATMAP_SCHEMES
 from .profiling import numeric_columns
 
-ACCENT = "#4F46E5"
-PALETTE = [
-    "#4F46E5",
-    "#7C3AED",
-    "#0EA5E9",
-    "#10B981",
-    "#F59E0B",
-    "#EF4444",
-    "#EC4899",
-    "#14B8A6",
-]
+ACCENT = "#00C853"
+PALETTE = COLOR_SCHEMES["Electric Green"]
 MISSING_LABEL = "(missing)"
 
 CHART_TYPES = [
@@ -57,6 +50,11 @@ class ChartResult:
     chart: Any
     note: str | None
     rows_used: int
+    data: pd.DataFrame | None = None
+
+
+def _palette_for(color_scheme: str) -> list[str]:
+    return COLOR_SCHEMES.get(color_scheme, PALETTE)
 
 
 def _category_labels(series: pd.Series) -> pd.Series:
@@ -64,23 +62,30 @@ def _category_labels(series: pd.Series) -> pd.Series:
     return labels.astype(str)
 
 
-def _style_chart(chart: Any, height: int = 380) -> Any:
+def _style_chart(chart: Any, height: int = 380, dark_mode: bool = False) -> Any:
+    grid_color = "#1F2E24" if dark_mode else "#E6ECE7"
+    domain_color = "#334A3B" if dark_mode else "#C7D3C9"
+    label_color = "#B7C9BC" if dark_mode else "#3A4B40"
+    title_color = "#E9F3EC" if dark_mode else "#102016"
+    bg_color = "#101914" if dark_mode else "#FFFFFF"
+
     configured = (
         chart.properties(height=height)
-        .configure_view(strokeWidth=0)
+        .configure(background=bg_color)
+        .configure_view(strokeWidth=0, fill=bg_color)
         .configure_axis(
-            gridColor="#EEF0F4",
-            domainColor="#D1D5DB",
-            tickColor="#D1D5DB",
-            labelColor="#4B5563",
-            titleColor="#374151",
+            gridColor=grid_color,
+            domainColor=domain_color,
+            tickColor=domain_color,
+            labelColor=label_color,
+            titleColor=title_color,
             labelFontSize=11,
             titleFontSize=12,
             titleFontWeight=600,
         )
         .configure_legend(
-            labelColor="#374151",
-            titleColor="#374151",
+            labelColor=label_color,
+            titleColor=title_color,
             labelFontSize=11,
             titleFontSize=12,
         )
@@ -171,19 +176,26 @@ def _bar_chart(
     y_column: str | None,
     group_column: str | None,
     aggregation: str,
+    color_scheme: str = "Electric Green",
+    chart_height: int = 380,
+    sort_order: str = "descending",
+    dark_mode: bool = False,
+    show_labels: bool = False,
 ) -> ChartResult:
+    palette = _palette_for(color_scheme)
     group = _clean_group(frame, group_column, excluded=(x_column, y_column))
     out = _aggregate(frame, x_column, y_column, group, aggregation, convert_x=True)
     out, note = _limit_groups(out, group)
 
-    totals = out.groupby("x_value")["value"].sum().sort_values(ascending=False)
+    ascending = sort_order == "ascending"
+    totals = out.groupby("x_value")["value"].sum().sort_values(ascending=ascending)
     if len(totals) > MAX_BAR_CATEGORIES:
         keep = totals.head(MAX_BAR_CATEGORIES).index.tolist()
         out = out[out["x_value"].isin(keep)].copy()
         totals = totals.loc[keep]
         extra = f"Showing the top {MAX_BAR_CATEGORIES} categories."
         note = f"{note} {extra}".strip() if note else extra
-    order = totals.index.tolist()
+    order = sorted(totals.index.tolist()) if sort_order == "alphabetical" else totals.index.tolist()
 
     measure_label = "Rows" if aggregation == "Count" else f"{aggregation} of {y_column}"
     encodings: dict[str, Any] = {
@@ -198,14 +210,28 @@ def _bar_chart(
         encodings["color"] = alt.Color(
             "group:N",
             title=str(group),
-            scale=alt.Scale(range=PALETTE),
+            scale=alt.Scale(range=palette),
         )
         encodings["tooltip"].append(alt.Tooltip("group:N", title=str(group)))
     else:
-        encodings["color"] = alt.value(ACCENT)
+        encodings["color"] = alt.value(palette[0])
 
-    chart = alt.Chart(out).mark_bar(cornerRadiusEnd=4).encode(**encodings)
-    return ChartResult(chart=_style_chart(chart, 380), note=note, rows_used=len(out))
+    base = alt.Chart(out).mark_bar(cornerRadiusEnd=5).encode(**encodings)
+    chart: Any = base
+    if show_labels and group is None:
+        text = base.mark_text(
+            dy=-8,
+            fontSize=10,
+            color="#E9F3EC" if dark_mode else "#102016",
+        ).encode(text=alt.Text("value:Q", format=",.1f"))
+        chart = base + text
+
+    return ChartResult(
+        chart=_style_chart(chart, chart_height, dark_mode=dark_mode),
+        note=note,
+        rows_used=len(out),
+        data=out,
+    )
 
 
 def _line_chart(
@@ -214,7 +240,11 @@ def _line_chart(
     y_column: str | None,
     group_column: str | None,
     aggregation: str,
+    color_scheme: str = "Electric Green",
+    chart_height: int = 380,
+    dark_mode: bool = False,
 ) -> ChartResult:
+    palette = _palette_for(color_scheme)
     group = _clean_group(frame, group_column, excluded=(x_column, y_column))
     x_series = frame[x_column]
     is_temporal = pd.api.types.is_datetime64_any_dtype(x_series)
@@ -247,18 +277,23 @@ def _line_chart(
         encodings["color"] = alt.Color(
             "group:N",
             title=str(group),
-            scale=alt.Scale(range=PALETTE),
+            scale=alt.Scale(range=palette),
         )
         encodings["tooltip"].append(alt.Tooltip("group:N", title=str(group)))
     else:
-        encodings["color"] = alt.value(ACCENT)
+        encodings["color"] = alt.value(palette[0])
 
     chart = alt.Chart(out).mark_line(
         point=len(out) <= 60,
-        strokeWidth=2.2,
+        strokeWidth=2.6,
         interpolate="monotone",
     ).encode(**encodings)
-    return ChartResult(chart=_style_chart(chart, 380), note=note, rows_used=len(out))
+    return ChartResult(
+        chart=_style_chart(chart, chart_height, dark_mode=dark_mode),
+        note=note,
+        rows_used=len(out),
+        data=out,
+    )
 
 
 def _scatter_chart(
@@ -266,7 +301,13 @@ def _scatter_chart(
     x_column: str,
     y_column: str,
     group_column: str | None,
+    color_scheme: str = "Electric Green",
+    chart_height: int = 400,
+    point_size: int = 60,
+    opacity: float = 0.72,
+    dark_mode: bool = False,
 ) -> ChartResult:
+    palette = _palette_for(color_scheme)
     if x_column == y_column:
         raise ChartError("Select two different numeric columns for the scatter plot.")
     group = _clean_group(frame, group_column, excluded=(x_column, y_column))
@@ -300,21 +341,30 @@ def _scatter_chart(
         encodings["color"] = alt.Color(
             "group:N",
             title=str(group),
-            scale=alt.Scale(range=PALETTE),
+            scale=alt.Scale(range=palette),
         )
         encodings["tooltip"].append(alt.Tooltip("group:N", title=str(group)))
     else:
-        encodings["color"] = alt.value(ACCENT)
+        encodings["color"] = alt.value(palette[0])
 
-    chart = alt.Chart(work).mark_circle(size=55, opacity=0.65).encode(**encodings)
-    return ChartResult(chart=_style_chart(chart, 400), note=note, rows_used=len(work))
+    chart = alt.Chart(work).mark_circle(size=point_size, opacity=opacity).encode(**encodings)
+    return ChartResult(
+        chart=_style_chart(chart, chart_height, dark_mode=dark_mode),
+        note=note,
+        rows_used=len(work),
+        data=work,
+    )
 
 
 def _histogram_chart(
     frame: pd.DataFrame,
     x_column: str,
     group_column: str | None,
+    color_scheme: str = "Electric Green",
+    chart_height: int = 380,
+    dark_mode: bool = False,
 ) -> ChartResult:
+    palette = _palette_for(color_scheme)
     _require_numeric(frame, x_column, "X-axis")
     group = _clean_group(frame, group_column, excluded=(x_column,))
     work = pd.DataFrame({"x_value": pd.to_numeric(frame[x_column], errors="coerce")})
@@ -333,20 +383,26 @@ def _histogram_chart(
         encodings["color"] = alt.Color(
             "group:N",
             title=str(group),
-            scale=alt.Scale(range=PALETTE),
+            scale=alt.Scale(range=palette),
         )
     else:
-        encodings["color"] = alt.value(ACCENT)
+        encodings["color"] = alt.value(palette[0])
 
-    chart = alt.Chart(work).mark_bar(opacity=0.85, cornerRadiusEnd=3).encode(**encodings)
+    chart = alt.Chart(work).mark_bar(opacity=0.88, cornerRadiusEnd=4).encode(**encodings)
     return ChartResult(
-        chart=_style_chart(chart, 380),
+        chart=_style_chart(chart, chart_height, dark_mode=dark_mode),
         note="Histogram uses up to 20 bins.",
         rows_used=len(work),
+        data=work,
     )
 
 
-def _heatmap_chart(frame: pd.DataFrame) -> ChartResult:
+def _heatmap_chart(
+    frame: pd.DataFrame,
+    heatmap_scheme: str = "Red-Blue Diverging",
+    chart_height: int | None = None,
+    dark_mode: bool = False,
+) -> ChartResult:
     numeric = numeric_columns(frame)
     if len(numeric) < 2:
         raise ChartError(
@@ -368,6 +424,7 @@ def _heatmap_chart(frame: pd.DataFrame) -> ChartResult:
     if long.empty:
         raise ChartError("No numeric pairs are available for a correlation heatmap.")
 
+    vega_scheme = HEATMAP_SCHEMES.get(heatmap_scheme, "greens")
     base = (
         alt.Chart(long)
         .mark_rect()
@@ -377,7 +434,11 @@ def _heatmap_chart(frame: pd.DataFrame) -> ChartResult:
             color=alt.Color(
                 "correlation:Q",
                 title="Correlation",
-                scale=alt.Scale(scheme="redblue", domain=[-1, 1], reverse=True),
+                scale=alt.Scale(
+                    scheme=vega_scheme,
+                    domain=[-1, 1],
+                    reverse=(vega_scheme == "redblue"),
+                ),
             ),
             tooltip=[
                 alt.Tooltip("column_a:N", title="Column"),
@@ -387,7 +448,7 @@ def _heatmap_chart(frame: pd.DataFrame) -> ChartResult:
         )
     )
     chart: Any = base
-    if len(selected) <= 8:
+    if len(selected) <= 10:
         text = (
             alt.Chart(long)
             .mark_text(fontSize=10)
@@ -404,20 +465,25 @@ def _heatmap_chart(frame: pd.DataFrame) -> ChartResult:
         )
         chart = base + text
 
-    height = max(320, min(520, 36 * len(selected) + 120))
+    height = chart_height or max(320, min(540, 38 * len(selected) + 120))
     styled = (
-        _style_chart(chart, height)
+        _style_chart(chart, height, dark_mode=dark_mode)
         .configure_axisX(labelAngle=-35, labelLimit=180)
         .configure_axisY(labelLimit=180)
     )
-    return ChartResult(chart=styled, note=note, rows_used=len(long))
+    return ChartResult(chart=styled, note=note, rows_used=len(long), data=long)
 
 
 def _category_distribution(
     frame: pd.DataFrame,
     x_column: str,
     group_column: str | None,
+    color_scheme: str = "Electric Green",
+    chart_height: int | None = None,
+    sort_order: str = "descending",
+    dark_mode: bool = False,
 ) -> ChartResult:
+    palette = _palette_for(color_scheme)
     _require_column(frame, x_column, "category column")
     group = _clean_group(frame, group_column, excluded=(x_column,))
     work = pd.DataFrame({"category": _category_labels(frame[x_column])})
@@ -435,14 +501,15 @@ def _category_distribution(
         out = out[out["group"].isin(keep)].copy()
         note = f"Showing the top {MAX_DISTRIBUTION_GROUPS} groups."
 
-    totals = out.groupby("category")["count"].sum().sort_values(ascending=False)
+    ascending = sort_order == "ascending"
+    totals = out.groupby("category")["count"].sum().sort_values(ascending=ascending)
     if len(totals) > MAX_DISTRIBUTION_CATEGORIES:
         keep = totals.head(MAX_DISTRIBUTION_CATEGORIES).index.tolist()
         out = out[out["category"].isin(keep)].copy()
         totals = totals.loc[keep]
         extra = f"Showing the top {MAX_DISTRIBUTION_CATEGORIES} categories."
         note = f"{note} {extra}".strip() if note else extra
-    order = totals.index.tolist()
+    order = sorted(totals.index.tolist()) if sort_order == "alphabetical" else totals.index.tolist()
 
     encodings: dict[str, Any] = {
         "y": alt.Y("category:N", title=str(x_column), sort=order),
@@ -456,15 +523,20 @@ def _category_distribution(
         encodings["color"] = alt.Color(
             "group:N",
             title=str(group),
-            scale=alt.Scale(range=PALETTE),
+            scale=alt.Scale(range=palette),
         )
         encodings["tooltip"].append(alt.Tooltip("group:N", title=str(group)))
     else:
-        encodings["color"] = alt.value(ACCENT)
+        encodings["color"] = alt.value(palette[0])
 
-    height = max(260, min(520, 28 * len(order) + 80))
-    chart = alt.Chart(out).mark_bar(cornerRadiusEnd=4).encode(**encodings)
-    return ChartResult(chart=_style_chart(chart, height), note=note, rows_used=len(out))
+    height = chart_height or max(260, min(540, 28 * len(order) + 80))
+    chart = alt.Chart(out).mark_bar(cornerRadiusEnd=5).encode(**encodings)
+    return ChartResult(
+        chart=_style_chart(chart, height, dark_mode=dark_mode),
+        note=note,
+        rows_used=len(out),
+        data=out,
+    )
 
 
 def build_chart(
@@ -474,15 +546,28 @@ def build_chart(
     y_column: str | None = None,
     group_column: str | None = None,
     aggregation: str = "Sum",
+    color_scheme: str = "Electric Green",
+    heatmap_scheme: str = "Electric Green",
+    chart_height: int = 380,
+    sort_order: str = "descending",
+    point_size: int = 60,
+    opacity: float = 0.72,
+    show_labels: bool = False,
+    dark_mode: bool = False,
 ) -> ChartResult:
-    """Validate the configuration and build an Altair chart."""
+    """Validate the configuration and build a customizable Altair chart."""
     if chart_type not in CHART_TYPES:
         raise ChartError("Choose a supported chart type.")
     if aggregation not in AGGREGATIONS:
         raise ChartError("Choose a supported aggregation method.")
 
     if chart_type == "Correlation heatmap":
-        return _heatmap_chart(frame)
+        return _heatmap_chart(
+            frame,
+            heatmap_scheme=heatmap_scheme,
+            chart_height=chart_height if chart_height != 380 else None,
+            dark_mode=dark_mode,
+        )
 
     if chart_type in ("Scatter plot", "Histogram"):
         x_col = x_column or ""
@@ -491,11 +576,36 @@ def build_chart(
             y_col = y_column or ""
             _require_numeric(frame, x_col, "X-axis")
             _require_numeric(frame, y_col, "Y-axis")
-            return _scatter_chart(frame, x_col, y_col, group_column)
-        return _histogram_chart(frame, x_col, group_column)
+            return _scatter_chart(
+                frame,
+                x_col,
+                y_col,
+                group_column,
+                color_scheme=color_scheme,
+                chart_height=chart_height,
+                point_size=point_size,
+                opacity=opacity,
+                dark_mode=dark_mode,
+            )
+        return _histogram_chart(
+            frame,
+            x_col,
+            group_column,
+            color_scheme=color_scheme,
+            chart_height=chart_height,
+            dark_mode=dark_mode,
+        )
 
     if chart_type == "Category distribution":
-        return _category_distribution(frame, x_column or "", group_column)
+        return _category_distribution(
+            frame,
+            x_column or "",
+            group_column,
+            color_scheme=color_scheme,
+            chart_height=chart_height if chart_height != 380 else None,
+            sort_order=sort_order,
+            dark_mode=dark_mode,
+        )
 
     x_col = x_column or ""
     _require_column(frame, x_col, "X-axis")
@@ -508,11 +618,31 @@ def build_chart(
         y_col = None
 
     if chart_type == "Bar chart":
-        return _bar_chart(frame, x_col, y_col, group_column, aggregation)
-    return _line_chart(frame, x_col, y_col, group_column, aggregation)
+        return _bar_chart(
+            frame,
+            x_col,
+            y_col,
+            group_column,
+            aggregation,
+            color_scheme=color_scheme,
+            chart_height=chart_height,
+            sort_order=sort_order,
+            dark_mode=dark_mode,
+            show_labels=show_labels,
+        )
+    return _line_chart(
+        frame,
+        x_col,
+        y_col,
+        group_column,
+        aggregation,
+        color_scheme=color_scheme,
+        chart_height=chart_height,
+        dark_mode=dark_mode,
+    )
 
 
-def missing_values_chart(frame: pd.DataFrame) -> Any | None:
+def missing_values_chart(frame: pd.DataFrame, dark_mode: bool = False) -> Any | None:
     """Return a small chart of missing values by column, or None if complete."""
     counts = frame.isna().sum()
     counts = counts[counts > 0].sort_values(ascending=False)
@@ -528,7 +658,7 @@ def missing_values_chart(frame: pd.DataFrame) -> Any | None:
     height = max(180, min(340, 26 * len(order) + 70))
     chart = (
         alt.Chart(data)
-        .mark_bar(cornerRadiusEnd=4, color=ACCENT, size=28)
+        .mark_bar(cornerRadiusEnd=5, color=ACCENT, size=28)
         .encode(
             y=alt.Y("column_label:N", title="", sort=order),
             x=alt.X("missing:Q", title="Missing values", axis=alt.Axis(tickMinStep=1, format=".0f")),
@@ -538,4 +668,43 @@ def missing_values_chart(frame: pd.DataFrame) -> Any | None:
             ],
         )
     )
-    return _style_chart(chart, height)
+    return _style_chart(chart, height, dark_mode=dark_mode)
+
+
+def export_dataframe_csv(frame: pd.DataFrame) -> bytes:
+    """Export a pandas DataFrame as UTF-8 CSV bytes."""
+    return frame.to_csv(index=False).encode("utf-8")
+
+
+def export_chart_html(chart: Any) -> bytes:
+    """Export an Altair chart as standalone interactive HTML preserving tooltips & zoom."""
+    import io
+
+    buf = io.StringIO()
+    chart.save(buf, format="html")
+    return buf.getvalue().encode("utf-8")
+
+
+def export_chart_vega_json(chart: Any) -> bytes:
+    """Export the full Vega-Lite JSON specification."""
+    spec = chart.to_dict()
+    return json.dumps(spec, indent=2).encode("utf-8")
+
+
+def export_chart_binary(chart: Any, fmt: str = "png", scale_factor: float = 2.0) -> tuple[bytes | None, str | None]:
+    """Export an Altair chart as PNG, SVG, or PDF via chart.save() when vl-convert is installed."""
+    import io
+
+    allowed = {"png", "svg", "pdf"}
+    fmt_clean = fmt.lower().strip()
+    if fmt_clean not in allowed:
+        return None, f"Unsupported export format: {fmt_clean}"
+    try:
+        buf = io.BytesIO()
+        kwargs: dict[str, Any] = {"format": fmt_clean}
+        if fmt_clean == "png":
+            kwargs["scale_factor"] = scale_factor
+        chart.save(buf, **kwargs)
+        return buf.getvalue(), None
+    except Exception as error:
+        return None, f"Static {fmt_clean.upper()} export requires vl-convert-python ({error})."
