@@ -1,4 +1,9 @@
-# DataScope — AI Data Analytics Workspace
+<div align="center">
+       
+# DataScope 
+
+
+###AI Data Analytics Workspace
 
 DataScope is a natural-language analytics workspace for CSV and XLSX datasets. Upload a file, profile its columns, build interactive charts, and ask analytical questions. The analyst agent inspects the dataset schema and runs read-only DuckDB SQL through Agno tools, with all model inference routed through OpenRouter's free model router.
 
