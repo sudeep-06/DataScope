@@ -122,7 +122,7 @@ def render_sidebar(
         col_a, col_b = st.columns(2, gap="small")
         with col_a:
             st.button(
-                "Landing",
+                "← Landing",
                 key="sidebar_landing_btn",
                 width="stretch",
                 on_click=state.back_to_landing,

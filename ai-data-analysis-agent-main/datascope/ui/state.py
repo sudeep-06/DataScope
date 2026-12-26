@@ -66,6 +66,7 @@ def enter_workspace() -> None:
 def back_to_landing() -> None:
     """Callback: return to the standalone landing page."""
     st.session_state["entered_workspace"] = False
+    st.session_state["active_view"] = "Dashboard"
 
 
 def toggle_how_it_works() -> None:

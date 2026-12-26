@@ -22,6 +22,25 @@ def test_landing_page_renders_without_dataset():
     assert not app.exception
 
 
+def test_landing_and_workspace_separation():
+    app = AppTest.from_file(APP_PATH, default_timeout=30).run()
+    assert not app.exception
+    assert app.session_state["entered_workspace"] is False
+    assert len(app.sidebar) == 0
+    assert any("<video" in m.value and "loop" in m.value for m in app.markdown)
+
+    app.button(key="landing_launch_workspace_btn").click().run()
+    assert not app.exception
+    assert app.session_state["entered_workspace"] is True
+    assert len(app.sidebar) > 0
+    assert not any("<video" in m.value for m in app.markdown)
+
+    app.button(key="sidebar_landing_btn").click().run()
+    assert not app.exception
+    assert app.session_state["entered_workspace"] is False
+    assert len(app.sidebar) == 0
+
+
 def test_landing_page_how_it_works_toggle():
     app = AppTest.from_file(APP_PATH, default_timeout=30).run()
     assert not app.exception

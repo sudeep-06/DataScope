@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import html
+from pathlib import Path
 
 import streamlit as st
 
@@ -166,7 +168,8 @@ h1, h2, h3, h4, p, label, span {
 }
 
 /* Landing page (distinct spreadsheet-meets-command-center aesthetic) */
-.ds-landing-shell {
+.ds-landing-shell,
+.st-key-landing_hero_card {
     position: relative;
     padding: 3.1rem 2rem 2.4rem 2rem;
     border-radius: 26px;
@@ -178,12 +181,27 @@ h1, h2, h3, h4, p, label, span {
     margin-bottom: 1.5rem;
 }
 
-.ds-landing-shell::before {
+.ds-landing-shell::before,
+.st-key-landing_hero_card::before {
     content: "";
     position: absolute;
     inset: 0 0 auto 0;
     height: 4px;
     background: linear-gradient(90deg, #00C853 0%, #00E676 50%, #059669 100%);
+}
+
+.st-key-landing_hero_card .ds-landing-shell {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    overflow: visible;
+    margin-bottom: 1.25rem;
+}
+
+.st-key-landing_hero_card .ds-landing-shell::before {
+    display: none;
 }
 
 .ds-eyebrow-pill {
@@ -243,18 +261,12 @@ h1, h2, h3, h4, p, label, span {
 }
 
 .ds-stat-cell {
-    background: var(--ds-surface-subtle);
-    border: 1px solid var(--ds-border);
-    border-radius: 12px;
-    padding: 0.78rem 0.9rem;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0.45rem 0.75rem;
     text-align: center;
-    transition: transform var(--ds-dur-fast) var(--ds-ease), border-color var(--ds-dur-fast) var(--ds-ease);
-    will-change: transform;
-}
-
-.ds-stat-cell:hover {
-    transform: translate3d(0, -2px, 0);
-    border-color: var(--ds-accent-ring);
 }
 
 .ds-stat-val {
@@ -269,6 +281,34 @@ h1, h2, h3, h4, p, label, span {
     color: var(--ds-muted);
     font-weight: 500;
     margin-top: 0.12rem;
+}
+
+.ds-video-eyebrow {
+    text-align: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ds-accent-strong);
+    margin: 0.35rem 0 0.7rem 0;
+}
+
+.ds-video-shell {
+    max-width: 960px;
+    margin: 0 auto 1.6rem auto;
+    border-radius: 24px;
+    border: 1px solid var(--ds-border);
+    box-shadow: var(--ds-shadow-lg);
+    overflow: hidden;
+    background: var(--ds-surface);
+    line-height: 0;
+}
+
+.ds-walkthrough-video {
+    width: 100%;
+    height: auto;
+    display: block;
+    pointer-events: none;
 }
 
 /* Workspace Hero */
@@ -761,7 +801,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 @media (max-width: 760px) {
     .block-container { padding-left: 1rem !important; padding-right: 1rem !important; }
-    .ds-landing-shell { padding: 2rem 1.1rem 1.6rem 1.1rem; }
+    .ds-landing-shell, .st-key-landing_hero_card { padding: 2rem 1.1rem 1.6rem 1.1rem; }
+    .st-key-landing_hero_card .ds-landing-shell { padding: 0; }
     .ds-flow-grid, .ds-feature-grid, .ds-stat-strip, .ds-skeleton-grid { grid-template-columns: 1fr; }
     [data-baseweb="tab-list"] { width: 100%; flex-wrap: wrap; }
 }
@@ -831,6 +872,32 @@ def landing_hero() -> None:
                 <div class="ds-stat-cell"><div class="ds-stat-val">100% Open</div><div class="ds-stat-lbl">Editable SQL &amp; Traces</div></div>
                 <div class="ds-stat-cell"><div class="ds-stat-val">1-Click Export</div><div class="ds-stat-lbl">CSV, HTML, JSON, SVG/PNG</div></div>
             </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def _walkthrough_video_b64() -> str:
+    video_path = Path(__file__).resolve().parent / "assets" / "walkthrough.mp4"
+    if not video_path.is_file():
+        return ""
+    return base64.b64encode(video_path.read_bytes()).decode("ascii")
+
+
+def walkthrough_video_section() -> None:
+    """Render the centered, endlessly looping 15s how-it-works walkthrough video."""
+    video_b64 = _walkthrough_video_b64()
+    if not video_b64:
+        return
+    st.markdown(
+        f"""
+        <div class="ds-video-eyebrow">See DataScope in action · 15s walkthrough</div>
+        <div class="ds-video-shell">
+            <video class="ds-walkthrough-video" autoplay loop muted playsinline preload="auto" disablepictureinpicture>
+                <source src="data:video/mp4;base64,{video_b64}" type="video/mp4" />
+            </video>
         </div>
         """,
         unsafe_allow_html=True,

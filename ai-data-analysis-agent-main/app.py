@@ -32,6 +32,10 @@ def main() -> None:
 
     status = provider_status()
     dataset = st.session_state.get("dataset")
+    if not bool(st.session_state.get("entered_workspace", False)):
+        dashboard.render_landing_view()
+        return
+
     view = sidebar.render_sidebar(dataset, status)
 
     if view == "Settings":

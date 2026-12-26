@@ -280,46 +280,62 @@ def _render_dataset_card(dataset: LoadedDataset) -> None:
 
 
 def render_landing_page() -> tuple[LoadedDataset | None, bool]:
-    """Distinct standalone landing page with workflow, CTA flow button, and demo dataset loader."""
-    theme.landing_hero()
-
-    btn_l, btn_c1, btn_c2, btn_c3, btn_r = st.columns([0.5, 1.9, 2.0, 1.9, 0.5], gap="small")
-    show_flow = bool(st.session_state.get("show_how_it_works", False))
-    with btn_c1:
-        flow_label = "Hide workflow" if show_flow else "How it works"
+    """Distinct standalone landing page with topbar, hero CTA above looping video, and demo loader."""
+    dark_mode = bool(st.session_state.get("dark_mode", False))
+    top_l, _, top_r = st.columns([3.2, 4.0, 1.3], vertical_alignment="center")
+    with top_l:
+        theme.brand()
+    with top_r:
         st.button(
-            flow_label,
-            key="landing_how_it_works_btn",
+            "☀️ Light" if dark_mode else "🌙 Dark",
+            key="landing_theme_toggle",
             type="secondary",
             width="stretch",
-            on_click=state.toggle_how_it_works,
+            on_click=state.toggle_dark_mode,
         )
-    with btn_c2:
-        st.button(
-            "Launch Workspace →",
-            key="landing_launch_workspace_btn",
-            type="primary",
-            width="stretch",
-            on_click=state.enter_workspace,
-        )
-    with btn_c3:
-        if st.button(
-            "Try Demo Data ⚡",
-            key="landing_load_demo_btn",
-            width="stretch",
-        ):
-            if load_demo_datasets():
-                return st.session_state.get("dataset"), True
+
+    show_flow = bool(st.session_state.get("show_how_it_works", False))
+    with st.container(key="landing_hero_card"):
+        theme.landing_hero()
+
+        btn_l, btn_c1, btn_c2, btn_c3, btn_r = st.columns([0.5, 1.9, 2.0, 1.9, 0.5], gap="small")
+        with btn_c1:
+            flow_label = "Hide workflow" if show_flow else "How it works"
+            st.button(
+                flow_label,
+                key="landing_how_it_works_btn",
+                type="secondary",
+                width="stretch",
+                on_click=state.toggle_how_it_works,
+            )
+        with btn_c2:
+            st.button(
+                "Launch Workspace →",
+                key="landing_launch_workspace_btn",
+                type="primary",
+                width="stretch",
+                on_click=state.enter_workspace,
+            )
+        with btn_c3:
+            if st.button(
+                "Try Demo Data ⚡",
+                key="landing_load_demo_btn",
+                width="stretch",
+            ):
+                if load_demo_datasets():
+                    return st.session_state.get("dataset"), True
+
+    theme.walkthrough_video_section()
 
     if show_flow:
         theme.how_it_works_flow()
-    else:
-        st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
 
     _, upload_col, _ = st.columns([0.5, 6.0, 0.5])
     with upload_col:
         current, loaded_now = _render_upload_panel(
-            None, title="Or jump straight in with your own file", key_suffix="landing"
+            st.session_state.get("dataset"),
+            title="Or jump straight in with your own file",
+            key_suffix="landing",
         )
 
     st.markdown('<div class="ds-spacer-sm"></div>', unsafe_allow_html=True)
@@ -327,12 +343,17 @@ def render_landing_page() -> tuple[LoadedDataset | None, bool]:
     return current, loaded_now
 
 
+def render_landing_view() -> None:
+    """Entrypoint for the standalone landing page (without workspace sidebar)."""
+    _, loaded_now = render_landing_page()
+    if loaded_now:
+        st.toast("Dataset loaded into DuckDB workspace!", icon="✅")
+        st.rerun()
+
+
 def render_dashboard(dataset: LoadedDataset | None) -> None:
     if dataset is None and not st.session_state.get("entered_workspace", False):
-        _, loaded_now = render_landing_page()
-        if loaded_now:
-            st.toast("Dataset loaded into DuckDB workspace!", icon="✅")
-            st.rerun()
+        render_landing_view()
         return
 
     if dataset is None:
